@@ -1,0 +1,70 @@
+name: Update Frames List
+
+on:
+  push:
+    paths:
+      - '*.png'
+      - '*.PNG'
+      - '*.jpg'
+      - '*.JPG'
+      - '*.jpeg'
+      - '*.JPEG'
+      - '*.webp'
+      - '*.WEBP'
+      - 'frames/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  generate-frames-json:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Generate frames.json
+        run: |
+          python3 - <<'EOF'
+          import hashlib, json, os, re
+
+          IMAGE_EXTS = {'.png', '.jpg', '.jpeg', '.webp'}
+          entries = []
+
+          def scan_dir(base_dir, prefix='./'):
+              if not os.path.isdir(base_dir):
+                  return
+              for name in sorted(os.listdir(base_dir), key=lambda s: s.lower()):
+                  full_path = os.path.join(base_dir, name)
+                  if not os.path.isfile(full_path):
+                      continue
+                  ext = os.path.splitext(name)[1].lower()
+                  if ext not in IMAGE_EXTS:
+                      continue
+                  with open(full_path, 'rb') as f:
+                      short_hash = hashlib.md5(f.read()).hexdigest()[:8]
+                  entries.append(f"{prefix}{name}?v={short_hash}")
+
+          # Scan root folder and optional frames/ subfolder
+          scan_dir('.', './')
+          scan_dir('frames', './frames/')
+
+          with open('frames.json', 'w', encoding='utf-8') as out:
+              json.dump(entries, out, indent=2)
+              out.write('\n')
+
+          print('Generated frames.json with', len(entries), 'frame(s):', entries)
+          EOF
+
+      - name: Commit and push frames.json if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add frames.json
+          if git diff --cached --quiet; then
+            echo "No changes to frames.json"
+          else
+            git commit -m "chore: auto-update frames.json [skip ci]"
+            git push
+          fi
